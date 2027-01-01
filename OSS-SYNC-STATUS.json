@@ -1,9 +1,21 @@
 {
   "component": "Shelf",
-  "status": "failed",
-  "started_at_utc": "2027-01-01T10:14:46Z",
-  "files_verified": {},
-  "error": "Refusing to overwrite unexpected modified file src/Surfaces/Dock.cpp: current sha256=efc7eac666f10a7891b4625ec6bc88084c830cec16095cf6c8ca64467d873da9",
-  "traceback": "Traceback (most recent call last):\n  File \"/tmp/sync-kit/sync-kit/run_fork_sync.py\", line 81, in main\n    raise RuntimeError(f\"Refusing to overwrite unexpected modified file {rel}: current sha256={actual_cur}\")\nRuntimeError: Refusing to overwrite unexpected modified file src/Surfaces/Dock.cpp: current sha256=efc7eac666f10a7891b4625ec6bc88084c830cec16095cf6c8ca64467d873da9\n",
-  "finished_at_utc": "2027-01-01T10:14:46Z"
+  "status": "success",
+  "started_at_utc": "2027-01-01T10:18:21Z",
+  "files_verified": {
+    "src/CzZh.h": "551f34b12104b90f3a7b1c31a7759bfa51d23e95ce2a268915e1b454bbccf813",
+    "src/Core/Types.h": "cd57a6730f28ef62b276a5d49b2cc95c59c0c2b6543ff78fd85cf6b51d371755",
+    "src/Surfaces/Dock.h": "4c4ad5a63761a526a704e5c3ffe824fd0db35be840e5ed490cb4826cf8258bed",
+    "src/Surfaces/Dock.cpp": "5f7cf28fa4f462d997ae28a3edbc72dbd9d3530d0591c6a01902b3d87e709030"
+  },
+  "bundle_sha256_downloaded": "fc33e58d72db56da73059ad78f2909148a292431a65c64a0f30e96727bd7ba9e",
+  "inner_manifest_ok_files": 35,
+  "source_commit_sha": "110a32e38336ec3768ff3469508207753824262c",
+  "cleanup_files": [
+    ".github/workflows/oss-cdn-probe.yml",
+    "OSS-SYNC-PROBE.md",
+    "oss-sync",
+    ".github/workflows/apply-cuarzo-012.yml"
+  ],
+  "finished_at_utc": "2027-01-01T10:18:25Z"
 }
