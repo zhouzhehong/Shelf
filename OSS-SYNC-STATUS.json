@@ -1,0 +1,9 @@
+{
+  "component": "Shelf",
+  "status": "failed",
+  "started_at_utc": "2027-01-01T10:14:46Z",
+  "files_verified": {},
+  "error": "Refusing to overwrite unexpected modified file src/Surfaces/Dock.cpp: current sha256=efc7eac666f10a7891b4625ec6bc88084c830cec16095cf6c8ca64467d873da9",
+  "traceback": "Traceback (most recent call last):\n  File \"/tmp/sync-kit/sync-kit/run_fork_sync.py\", line 81, in main\n    raise RuntimeError(f\"Refusing to overwrite unexpected modified file {rel}: current sha256={actual_cur}\")\nRuntimeError: Refusing to overwrite unexpected modified file src/Surfaces/Dock.cpp: current sha256=efc7eac666f10a7891b4625ec6bc88084c830cec16095cf6c8ca64467d873da9\n",
+  "finished_at_utc": "2027-01-01T10:14:46Z"
+}
