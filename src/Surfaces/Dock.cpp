@@ -3,6 +3,7 @@
 #include <CzZh.h>
 #include <Core/FolderStack.h>
 #include <Nodes/DockFrame.h>
+#include <Nodes/DockIcon.h>
 #include <Core/Log.h>
 #include <Core/Shelf.h>
 #include <Surfaces/LaunchBounce.h>
@@ -15,7 +16,6 @@
 #include <CZ/Core/Events/CZEvent.h>
 #include <CZ/Core/Events/CZLayoutEvent.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
-#include <CZ/XDG/XDGUri.h>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -945,7 +945,7 @@ void Dock::startDrag(DockItem &item, const CZPointerButtonEvent &press) noexcept
             if (!entry)
                 return;
 
-            const std::string uri { XDGUri::List({ entry->path }) };
+            const std::string uri { "file://" + entry->path.string() + "\r\n" };
             [[maybe_unused]] const auto written { write(fd, uri.data(), uri.size()) };
         };
     }
@@ -1255,7 +1255,7 @@ void Dock::peekFiles(MDNDOffer &offer) noexcept
     const UInt64 serial { ++m_peekSerial };
     CZWeak<Dock> self { this };
 
-    offer.readFilesLater(false, [this, self, serial](std::vector<std::filesystem::path> files){
+    GetShelf()->readDroppedFiles(offer.receive("text/uri-list"), [this, self, serial](std::vector<std::filesystem::path> files){
         if (!self.get() || serial != m_peekSerial)
             return;
 
@@ -1291,10 +1291,10 @@ void Dock::dropped(MDNDOffer &offer, const SkPoint &pos) noexcept
 {
     if (overTrash(offer, pos))
     {
-        offer.readFilesLater(true, [](std::vector<std::filesystem::path> files){
-            if (GetShelf())
-                GetShelf()->trashFiles(files);
-        });
+        // Read the file list asynchronously (the source writes it from its own event loop).
+        const Int32 fd { offer.receive("text/uri-list") };
+        offer.finish();
+        GetShelf()->trashDroppedFiles(fd);
         dndLeft(); // No leave event follows a drop
         return;
     }
@@ -2557,8 +2557,13 @@ void Dock::resetLensLayout() noexcept
     reportThumbnailRects();
 }
 
+static thread_local bool t_inLensApply { false };
+
 void Dock::applyLensLayout() noexcept
 {
+    if (t_inLensApply)
+        return;
+    struct Guard { Guard(){ t_inLensApply = true; } ~Guard(){ t_inLensApply = false; } } guard;
     if (m_lensAmount <= 0.0005f)
     {
         if (m_lensApplied)
@@ -2611,19 +2616,31 @@ void Dock::applyLensLayout() noexcept
     items.layout().setPadding(YGEdgeBottom, m_metrics.paddingBottom);
 
     auto applyItem = [&lens, iconSize](DockItem *item, int slotIdx) noexcept {
-        const SkScalar extent { std::max(1.f, lens.extent[slotIdx]) };
-        const SkScalar iconW { iconSize * lens.scale[slotIdx] };
+        const SkScalar extent { std::max(1.f, std::round(lens.extent[slotIdx])) };
+        const int iconW { std::max(1, int(std::lround(iconSize * lens.scale[slotIdx]))) };
+        const SkScalar iconWf { SkScalar(iconW) };
+        const int left { int(std::lround((extent - iconWf) * 0.5)) };
+        const int top { int(std::lround(iconSize)) - iconW };
 
         item->layout().setMargin(YGEdgeLeft, 0.f);
         item->layout().setMargin(YGEdgeRight, 0.f);
         item->layout().setWidth(extent);
         item->layout().setHeight(iconSize); // Keep item box height unchanged: baseline & indicator stay put
 
+        // Keep DockIcon's native shadowed-image pipeline consistent with the size we ask of it:
+        // fullSize == icon size (never hits the tiny-growing-icon branch) and shadow margin scales
+        // with iconW. All integers so frame insets land on exact pixel boundaries (solid, opaque icon).
+        item->icon.setFullSize(iconWf);
+        item->icon.setShadowMargin(DockIcon::MarginFor(iconWf));
+
         item->icon.layout().setPositionType(YGPositionTypeAbsolute);
-        item->icon.layout().setWidth(iconW);
-        item->icon.layout().setHeight(iconW);
-        item->icon.layout().setPosition(YGEdgeLeft, (extent - iconW) * 0.5f);
-        item->icon.layout().setPosition(YGEdgeTop, iconSize - iconW); // Bottom edge fixed at baseline
+        item->icon.layout().setWidth(iconWf);
+        item->icon.layout().setHeight(iconWf);
+        item->icon.layout().setPosition(YGEdgeLeft, left);
+        item->icon.layout().setPosition(YGEdgeTop, top); // Bottom edge fixed at baseline
+        const float nan { std::numeric_limits<float>::quiet_NaN() };
+        item->icon.layout().setPosition(YGEdgeRight, nan);
+        item->icon.layout().setPosition(YGEdgeBottom, nan);
     };
 
     for (int i = 0; i < leftCount; ++i)

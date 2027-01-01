@@ -36,3 +36,9 @@ git diff 6b19324109a903814b3ea68212cba8882f21b2b7..HEAD
 
 - 许可证：GNU LGPL v2.1（见根目录 `LICENSE`）
 - 预编译安装包与完整发行版更新日志：https://github.com/zhouzhehong/cuarzo-clean-os/releases/tag/v0.1.2
+
+
+## r6 Dock icon solid rendering fix (2027-01-01)
+
+- Fixed icon semi-transparent / blurry rendering during lens magnification by synchronizing `DockIcon` `fullSize` and `shadowMargin` with integer pixel alignment, preserving the native `AKImageFrame` shadowed-icon contract.
+- Restored the buildable `Dock.cpp` matching the real-machine Louvre baseline (replacing incompatible upstream-sync snippets requiring newer `LDataOffer::readFilesLater`).
