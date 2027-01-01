@@ -116,6 +116,10 @@ constexpr Float64 DOCK_EASE[4]          { 0.42, 0.0, 0.58, 1.0 };
 // Grace period after leaving an item before its label hides, so moving across the gap between two
 // items switches labels instead of hiding and showing them.
 constexpr UInt32 DOCK_LABEL_HIDE_DELAY_MS { 120 };
+// penso/dock (Apple Dock label timing): 180ms before the first label appears, then immediate
+// switching between items for the rest of the hover session.
+constexpr UInt32 DOCK_LABEL_FIRST_SHOW_MS { 180 };
+constexpr UInt32 DOCK_LENS_CHECK_MS { 40 };
 constexpr SkScalar DOCK_LABEL_FONT_SIZE { 14.f };
 // The windows of a minimized group of tabs (see Shelf::TabGroup), one per row
 constexpr SkScalar DOCK_LABEL_ICON_SIZE { 20.f };
@@ -127,7 +131,8 @@ constexpr size_t   DOCK_LABEL_MAX_ROWS  { 12 };
 
 // Minimized window items grow in (and shrink out when restored) while the compositor animates the
 // window into (out of) them. Matches cz-crystals' minimize animation.
-constexpr UInt32 DOCK_MINIMIZE_MS       { 420 };
+// Matches cz-crystals' Genie minimize animation (macos-genie minimize-duration = 560 ms).
+constexpr UInt32 DOCK_MINIMIZE_MS       { 560 };
 constexpr UInt32 DOCK_PIN_GAP_MS { 220 }; // Opening/closing the slot for a dropped .desktop file
 
 // --- Reordering (drag & drop) -------------------------------------------------------------------

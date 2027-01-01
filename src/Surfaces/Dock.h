@@ -23,6 +23,7 @@
 #include <CZ/AK/Nodes/AKContainer.h>
 #include <CZ/Core/CZLinearAnimation.h>
 #include <CZ/Core/CZTimer.h>
+#include <CZ/AK/AKApp.h>
 #include <CZ/Core/CZWeak.h>
 #include <CZ/AK/Nodes/AKText.h>
 #include <filesystem>
@@ -259,6 +260,38 @@ private:
     void itemHoverChanged(DockItem &item, bool hovered) noexcept;
     void showLabel(DockItem &item) noexcept;
 
+    // ---- Native Dock magnification (penso/dock Apple sine-warp model, C++ port of DockModel.js) ----
+    // Default magnification from penso/dock config/settings.json ("magnification": 132 -> 1.32x).
+    static constexpr SkScalar LENS_PEAK_MAGNIFICATION { 1.32f };
+
+    struct LensLayoutResult
+    {
+        std::vector<SkScalar> position;   // Each slot's left edge relative to the warped content start
+        std::vector<SkScalar> extent;     // Each slot's width (adjacent slots share edges, no extra gap)
+        std::vector<SkScalar> scale;      // extent / cell
+        SkScalar separator { 0.f };       // Divider center x (relative to content start)
+        SkScalar sepExtent { 0.f };       // Warped width of the 16*unit separator region
+        SkScalar length { 0.f };          // Warped total length (resolved.length)
+        SkScalar baseLength { 0.f };      // Unwarped base length
+        SkScalar offset { 0.f };          // Screen-clamping offset (axisOffset)
+        SkScalar visibleLength { 0.f };   // min(length, available)
+    };
+
+    static SkScalar fishDisplacement(SkScalar distance, SkScalar radius, SkScalar amplitude) noexcept;
+    static UInt32 fishDurationMs(SkScalar sizeDelta) noexcept;
+    static SkScalar fishTransition(SkScalar from, SkScalar to, SkScalar elapsedMs, SkScalar durationMs) noexcept;
+    static LensLayoutResult computeLensLayout(int slotCount, int leftCount, SkScalar iconSize,
+                                               SkScalar maximum, SkScalar pointer, SkScalar amount,
+                                               SkScalar available) noexcept;
+
+    void collectLensItems(std::vector<DockItem*> &left, std::vector<DockItem*> &right) const noexcept;
+    bool pointerInLensHotZone(const SkPoint &pos) const noexcept;
+    void updateLensTarget() noexcept;
+    void setLensAmount(SkScalar amount) noexcept;
+    void applyLensLayout() noexcept;
+    void resetLensLayout() noexcept;
+    void resetLensItemLayout(DockItem &item) noexcept;
+
     /// Points @p tooltip at @p item (caret at its top edge), kept DOCK_TOOLTIP_SCREEN_MARGIN away
     /// from the screen's left and right edges.
     void pointTooltip(MTooltip &tooltip, const AKNode &item) noexcept;
@@ -321,6 +354,44 @@ private:
     bool m_appOverTrash { false }; // The app being dragged is over the trash: dropped there, it leaves the dock
     bool m_pointerInside { false };
     SkPoint m_restPos { -1e9f, -1e9f }; // Where the pen was when m_showTimer started
+
+    // Lens magnification state (fishTransition ramp + pointer tracking, suppressed while dragging/resizing)
+    CZLinearAnimation m_lensAnim { UInt32(100) };
+    float m_lensDurMs { 1.f }, m_lensFrom { 0.f }, m_lensTo { 0.f };
+    SkScalar m_lensAmount { 0.f };
+    bool m_lensHover { false }, m_lensApplied { false };
+    CZTimer m_lensLeaveTimer { [this](CZTimer *) {
+        // Re-check the real pointer position while magnified: icons grow up over the glass bar's
+        // top edge (outside the surface's input region), so a leave from the glass bar alone must
+        // not drop the wave while the pointer is still over a magnified icon.
+        const SkPoint pos { AKApp::Get()->pointer().pos() };
+        if (pointerInLensHotZone(pos) && m_progress >= 0.99 && !menuOpen() && !reordering() && !divider.dragging())
+        {
+            m_lensHover = true;
+            updateLensTarget();
+            m_lensLeaveTimer.start(DOCK_LENS_CHECK_MS);
+        }
+        else
+        {
+            m_lensHover = false;
+            m_labelSessionActive = false;
+            m_labelFirstTimer.stop();
+            hideLabels();
+            updateLensTarget();
+
+            if (m_autoHide && !divider.dragging() && !menuOpen() && !reordering() && !m_fly)
+                hide();
+        }
+    } };
+
+    // Label timing (penso/dock): 180ms on entering, immediate switching afterwards.
+    CZTimer m_labelFirstTimer { [this](CZTimer *) {
+        m_labelSessionActive = true;
+        if (m_hoveredItem)
+            showLabel(*m_hoveredItem.get());
+    } };
+    CZWeak<DockItem> m_hoveredItem;
+    bool m_labelSessionActive { false };
     bool m_exposeShown { false };
     bool m_autoHideSetting { true }; // m_autoHide is the effective one (also while fullscreen)
     bool m_fullscreen { false };

@@ -1,0 +1,966 @@
+diff --git a/src/CzZh.h b/src/CzZh.h
+new file mode 100644
+--- /dev/null
++++ b/src/CzZh.h
+@@ -0,0 +1,291 @@
++#ifndef CZ_UI_ZH_H
++#define CZ_UI_ZH_H
++
++#include <cstdlib>
++#include <string>
++#include <string_view>
++#include <unordered_map>
++
++// Cuarzo UI 显示层中文映射（仅翻译绘制到屏幕的菜单/标签文字，不碰内部命令 ID、快捷键和回调）
++// 规则：
++//  - 语言环境为中文（LC_ALL/LC_MESSAGES/LC_TIME/LANG 以 zh 开头，或 CUARZO_LANG=zh）时返回简体中文；
++//  - 其他语言环境 100% 原样返回原文字符串（英文/西文原版完整保留）；
++//  - 手动覆盖：CUARZO_LANG=en 强制英文，CUARZO_LANG=zh 强制中文。
++namespace cz_ui_i18n
++{
++    inline bool IsChinese() noexcept
++    {
++        static const bool zh = []() noexcept {
++            if (const char *force = std::getenv("CUARZO_LANG"); force && force[0])
++                return std::string_view(force).starts_with("zh");
++            for (const char *var : { "LC_ALL", "LC_MESSAGES", "LC_TIME", "LANG" })
++            {
++                if (const char *v = std::getenv(var); v && v[0])
++                {
++                    std::string_view sv(v);
++                    if (sv == "C" || sv == "POSIX") continue;
++                    return sv.starts_with("zh");
++                }
++            }
++            return false;
++        }();
++        return zh;
++    }
++
++    inline std::string Translate(const std::string &text)
++    {
++        if (!IsChinese() || text.empty())
++            return text;
++
++        static const std::unordered_map<std::string, std::string> table = {
++            // ---- 顶栏与苹果菜单（SystemMenu / AppMenu） ----
++            {"High Performance", "高性能"},
++            {"Dark Mode", "深色模式"},
++            {"Night Shift", "夜览"},
++            {"Keyboard Light", "键盘背光"},
++            {"Bluetooth", "蓝牙"},
++            {"Looking for networks…", "正在查找网络…"},
++            {"If an app doesn’t respond for a while, select its name and click Force Quit.", "如果某个应用长时间无响应，请选中它的名称并点击“强制退出”。"},
++            {"Force Quit Applications", "强制退出应用程序"},
++            {"No Inputs", "无输入设备"},
++            {"No Outputs", "无输出设备"},
++            {"Version", "版本"},
++            {"Desk", "访达"},
++            {"About This Computer", "关于本机"},
++            {"System Settings…", "系统设置…"},
++            {"System Settings", "系统设置"},
++            {"App Store…", "App Store…"},
++            {"Force Quit…", "强制退出…"},
++            {"Force Quit", "强制退出"},
++            {"Sleep", "睡眠"},
++            {"Restart…", "重新启动…"},
++            {"Restart", "重新启动"},
++            {"Shut Down…", "关机…"},
++            {"Shut Down", "关机"},
++            {"Lock Screen", "锁定屏幕"},
++            {"Log Out…", "退出登录…"},
++            {"Log Out", "退出登录"},
++            {"Are you sure you want to restart your computer now?", "确定要现在重新启动电脑吗？"},
++            {"Are you sure you want to shut down your computer now?", "确定要现在关闭电脑吗？"},
++            {"Are you sure you want to log out?", "确定要退出登录吗？"},
++            {"Apps that are open will be closed.", "当前打开的应用将会被关闭。"},
++            {"Cancel", "取消"},
++            {"OK", "好"},
++            {"Yes", "是"},
++            {"No", "否"},
++            {"About", "关于"},
++            {"Settings…", "设置…"},
++            {"Preferences…", "偏好设置…"},
++            {"Services", "服务"},
++            {"No Services Apply", "没有可用的服务"},
++            {"Hide", "隐藏"},
++            {"Hide Others", "隐藏其他"},
++            {"Show All", "全部显示"},
++            {"Quit", "退出"},
++            {"The open apps can’t be listed.", "无法列出当前打开的应用。"},
++            {"You can open this window by pressing Super+Alt+Escape.", "你可以按 Super+Alt+Esc 打开此窗口。"},
++            {"Unavailable", "不可用"},
++            {"(Not Responding)", "（未响应）"},
++            {"Stop", "停止"},
++            {"Start Recording", "开始录制"},
++            {"Stop Recording", "停止录制"},
++            {"Advanced Settings…", "高级设置…"},
++            {"Incorrect password for \"", "密码不正确：\""},
++
++            // ---- 菜单栏大类（File/Edit/View/Go/Window/Help） ----
++            {"File", "文件"},
++            {"Edit", "编辑"},
++            {"View", "显示"},
++            {"Go", "前往"},
++            {"Window", "窗口"},
++            {"Help", "帮助"},
++
++            // ---- 西语兜底菜单（真机这一版 DeskMenus 内建） ----
++            {"Archivo", "文件"},
++            {"Nuevo", "新建"},
++            {"Abrir…", "打开…"},
++            {"Abrir Reciente", "最近使用的项目"},
++            {"Vaciar Menú", "清除菜单"},
++            {"Guardar", "存储"},
++            {"Cerrar", "关闭"},
++            {"Edición", "编辑"},
++            {"Deshacer", "撤销"},
++            {"Rehacer", "重做"},
++            {"Cortar", "剪切"},
++            {"Copiar", "拷贝"},
++            {"Pegar", "粘贴"},
++            {"Visualización", "显示"},
++            {"Mostrar Barra Lateral", "显示边栏"},
++            {"Mostrar Barra de Estado", "显示状态栏"},
++            {"Pantalla Completa", "进入全屏幕"},
++            {"Ir", "前往"},
++            {"Atrás", "返回"},
++            {"Adelante", "前进"},
++            {"Ventana", "窗口"},
++            {"Minimizar", "最小化"},
++            {"Ayuda", "帮助"},
++            {"Ayuda de Desk", "访达帮助"},
++
++            // ---- 文件/编辑/显示/前往/窗口 菜单项与右键菜单 ----
++            {"New", "新建"},
++            {"New Window", "新建窗口"},
++            {"New Folder", "新建文件夹"},
++            {"Open", "打开"},
++            {"Open…", "打开…"},
++            {"Open in New Window", "在新窗口中打开"},
++            {"Open Recent", "最近使用的项目"},
++            {"Open With", "打开方式"},
++            {"Clear Menu", "清除菜单"},
++            {"Save", "存储"},
++            {"Save As…", "存储为…"},
++            {"Close", "关闭"},
++            {"Close Window", "关闭窗口"},
++            {"Close All", "全部关闭"},
++            {"Get Info", "显示简介"},
++            {"Undo", "撤销"},
++            {"Redo", "重做"},
++            {"Cut", "剪切"},
++            {"Copy", "拷贝"},
++            {"Duplicate", "复制"},
++            {"Paste", "粘贴"},
++            {"Select All", "全选"},
++            {"Rename", "重命名"},
++            {"Move to Trash", "移到废纸篓"},
++            {"Empty Trash", "清倒废纸篓"},
++            {"Trash", "废纸篓"},
++            {"Put Back", "放回原处"},
++            {"Delete", "删除"},
++            {"Keep Both", "保留两者"},
++            {"Replace", "替换"},
++            {"Merge", "合并"},
++            {"Skip", "跳过"},
++            {"Move", "移动"},
++            {"Eject", "推出"},
++
++            // ---- 压缩/解压 ----
++            {"Expand", "解压"},
++            {"Compress", "压缩"},
++            {"Compress As…", "压缩为…"},
++
++            // ---- 桌面右键与视图 ----
++            {"Clean Up", "整理"},
++            {"Clean Up By", "整理方式"},
++            {"Sort By", "排序方式"},
++            {"Sort by Name", "按名称排序"},
++            {"Sort by Kind", "按种类排序"},
++            {"Sort by Size", "按大小排序"},
++            {"Sort by Date", "按日期排序"},
++            {"Custom Order", "自定义顺序"},
++            {"Name", "名称"},
++            {"Kind", "种类"},
++            {"Size", "大小"},
++            {"Date Modified", "修改日期"},
++            {"Date Created", "创建日期"},
++            {"Custom", "自定义"},
++            {"Larger Icons", "放大图标"},
++            {"Smaller Icons", "缩小图标"},
++            {"Show View Options", "显示视图选项"},
++            {"View Options", "视图选项"},
++            {"Show Desktop Picture", "显示桌面图片"},
++            {"Set Desktop Picture", "设为桌面背景"},
++            {"Show Hidden Files", "显示隐藏文件"},
++            {"Show Sidebar", "显示边栏"},
++            {"Hide Sidebar", "隐藏边栏"},
++            {"Show Status Bar", "显示状态栏"},
++            {"Show Path Bar", "显示路径栏"},
++            {"Show Tabs", "显示标签页"},
++            {"Enter Full Screen", "进入全屏幕"},
++            {"Exit Full Screen", "退出全屏幕"},
++            {"Fill Screen", "填充屏幕"},
++            {"Fit to Screen", "适合屏幕"},
++            {"Stretch to Fill Screen", "拉伸填充屏幕"},
++            {"Right Size This Column", "调整此列宽度"},
++            {"Right Size All Columns Equally", "等宽调整所有列"},
++            {"Right Size All Columns Individually", "单独调整所有列宽度"},
++            {"Open Desktop Folder", "打开桌面文件夹"},
++            {"Launch Terminal from Here", "在此处打开终端"},
++
++            // ---- 前往菜单与导航 ----
++            {"Back", "返回"},
++            {"Forward", "前进"},
++            {"Enclosing Folder", "上级文件夹"},
++            {"Documents", "文稿"},
++            {"Desktop", "桌面"},
++            {"Downloads", "下载"},
++            {"Home", "主目录"},
++            {"Computer", "电脑"},
++            {"Pictures", "图片"},
++            {"Music", "音乐"},
++            {"Videos", "视频"},
++            {"Movies", "影片"},
++            {"AirDrop", "隔空投送"},
++            {"Recents", "最近使用"},
++
++            // ---- 窗口菜单 ----
++            {"Minimize", "最小化"},
++            {"Zoom", "缩放"},
++            {"Toggle Fullscreen", "切换全屏"},
++            {"Toggle Maximized", "切换最大化"},
++            {"Toggle Minimized", "切换最小化"},
++            {"Bring All to Front", "前置全部窗口"},
++
++            // ---- Dock（Shelf）菜单 ----
++            {"Options", "选项"},
++            {"Keep in Dock", "保留在程序坞中"},
++            {"Remove from Dock", "从程序坞中移除"},
++            {"Remove from Sidebar", "从边栏移除"},
++            {"Turn Hiding On", "开启自动隐藏"},
++            {"Turn Hiding Off", "关闭自动隐藏"},
++            {"Relaunch", "重新打开"},
++            {"Restore", "恢复"},
++            {"Open Launchpad", "打开启动台"},
++            {"Edit App…", "编辑应用…"},
++            {"Open With…", "打开方式…"},
++            {"Pin to Dock", "固定到程序坞"},
++
++            // ---- 通用状态/控件词 ----
++            {"On", "开"},
++            {"Off", "关"},
++            {"Done", "完成"},
++            {"Apply", "应用"},
++            {"Search", "搜索"},
++            {"More…", "更多…"},
++            {"Waiting…", "等待中…"},
++            {"Waiting for the password…", "正在等待输入密码…"},
++            {"Cancelling…", "正在取消…"},
++            {"Finishing…", "正在完成…"},
++            {"Capacity:", "容量："},
++            {"Format:", "格式："},
++            {"Size:", "大小："},
++            {"Modified:", "修改日期："},
++            {"Everyone", "所有人"},
++        };
++
++        if (const auto it = table.find(text); it != table.end())
++            return it->second;
++
++        // 动态前后缀模板（保持用户应用名/文件名原样，只翻译外层菜单句式）
++        if (text.starts_with("Open With ") && text.size() > 10)
++            return "打开方式：" + text.substr(10);
++        if (text.starts_with("Open Using ") && text.size() > 11)
++            return "打开方式：" + text.substr(11);
++        if (text.starts_with("Eject “") && text.ends_with("”"))
++            return "推出“" + text.substr(8);
++        if (text.starts_with("Compress “") && text.ends_with("”"))
++            return "压缩“" + text.substr(11);
++        if (text.starts_with("Open “") && text.ends_with("”"))
++            return "打开“" + text.substr(7);
++        if (text.starts_with("Log Out “") && text.ends_with("”…"))
++            return "退出登录 “" + text.substr(10);
++        if (text.starts_with("Compress ") && text.ends_with(" Items"))
++        {
++            std::string mid = text.substr(9, text.size() - 9 - 6);
++            return "压缩 " + mid + " 个项目";
++        }
++        return text;
++    }
++}
++
++inline std::string CzZh(const std::string &s) { return cz_ui_i18n::Translate(s); }
++
++#endif // CZ_UI_ZH_H
+diff --git a/src/Core/Types.h b/src/Core/Types.h
+index 164b1d8..cad6eff 100644
+--- a/src/Core/Types.h
++++ b/src/Core/Types.h
+@@ -116,6 +116,10 @@ constexpr Float64 DOCK_EASE[4]          { 0.42, 0.0, 0.58, 1.0 };
+ // Grace period after leaving an item before its label hides, so moving across the gap between two
+ // items switches labels instead of hiding and showing them.
+ constexpr UInt32 DOCK_LABEL_HIDE_DELAY_MS { 120 };
++// penso/dock (Apple Dock label timing): 180ms before the first label appears, then immediate
++// switching between items for the rest of the hover session.
++constexpr UInt32 DOCK_LABEL_FIRST_SHOW_MS { 180 };
++constexpr UInt32 DOCK_LENS_CHECK_MS { 40 };
+ constexpr SkScalar DOCK_LABEL_FONT_SIZE { 14.f };
+ // The windows of a minimized group of tabs (see Shelf::TabGroup), one per row
+ constexpr SkScalar DOCK_LABEL_ICON_SIZE { 20.f };
+@@ -127,7 +131,8 @@ constexpr size_t   DOCK_LABEL_MAX_ROWS  { 12 };
+ 
+ // Minimized window items grow in (and shrink out when restored) while the compositor animates the
+ // window into (out of) them. Matches cz-crystals' minimize animation.
+-constexpr UInt32 DOCK_MINIMIZE_MS       { 420 };
++// Matches cz-crystals' Genie minimize animation (macos-genie minimize-duration = 560 ms).
++constexpr UInt32 DOCK_MINIMIZE_MS       { 560 };
+ constexpr UInt32 DOCK_PIN_GAP_MS { 220 }; // Opening/closing the slot for a dropped .desktop file
+ 
+ // --- Reordering (drag & drop) -------------------------------------------------------------------
+diff --git a/src/Surfaces/Dock.h b/src/Surfaces/Dock.h
+index 729674f..cd9a196 100644
+--- a/src/Surfaces/Dock.h
++++ b/src/Surfaces/Dock.h
+@@ -23,6 +23,7 @@
+ #include <CZ/AK/Nodes/AKContainer.h>
+ #include <CZ/Core/CZLinearAnimation.h>
+ #include <CZ/Core/CZTimer.h>
++#include <CZ/AK/AKApp.h>
+ #include <CZ/Core/CZWeak.h>
+ #include <CZ/AK/Nodes/AKText.h>
+ #include <filesystem>
+@@ -259,6 +260,38 @@ private:
+     void itemHoverChanged(DockItem &item, bool hovered) noexcept;
+     void showLabel(DockItem &item) noexcept;
+ 
++    // ---- Native Dock magnification (penso/dock Apple sine-warp model, C++ port of DockModel.js) ----
++    // Default magnification from penso/dock config/settings.json ("magnification": 132 -> 1.32x).
++    static constexpr SkScalar LENS_PEAK_MAGNIFICATION { 1.32f };
++
++    struct LensLayoutResult
++    {
++        std::vector<SkScalar> position;   // Each slot's left edge relative to the warped content start
++        std::vector<SkScalar> extent;     // Each slot's width (adjacent slots share edges, no extra gap)
++        std::vector<SkScalar> scale;      // extent / cell
++        SkScalar separator { 0.f };       // Divider center x (relative to content start)
++        SkScalar sepExtent { 0.f };       // Warped width of the 16*unit separator region
++        SkScalar length { 0.f };          // Warped total length (resolved.length)
++        SkScalar baseLength { 0.f };      // Unwarped base length
++        SkScalar offset { 0.f };          // Screen-clamping offset (axisOffset)
++        SkScalar visibleLength { 0.f };   // min(length, available)
++    };
++
++    static SkScalar fishDisplacement(SkScalar distance, SkScalar radius, SkScalar amplitude) noexcept;
++    static UInt32 fishDurationMs(SkScalar sizeDelta) noexcept;
++    static SkScalar fishTransition(SkScalar from, SkScalar to, SkScalar elapsedMs, SkScalar durationMs) noexcept;
++    static LensLayoutResult computeLensLayout(int slotCount, int leftCount, SkScalar iconSize,
++                                               SkScalar maximum, SkScalar pointer, SkScalar amount,
++                                               SkScalar available) noexcept;
++
++    void collectLensItems(std::vector<DockItem*> &left, std::vector<DockItem*> &right) const noexcept;
++    bool pointerInLensHotZone(const SkPoint &pos) const noexcept;
++    void updateLensTarget() noexcept;
++    void setLensAmount(SkScalar amount) noexcept;
++    void applyLensLayout() noexcept;
++    void resetLensLayout() noexcept;
++    void resetLensItemLayout(DockItem &item) noexcept;
++
+     /// Points @p tooltip at @p item (caret at its top edge), kept DOCK_TOOLTIP_SCREEN_MARGIN away
+     /// from the screen's left and right edges.
+     void pointTooltip(MTooltip &tooltip, const AKNode &item) noexcept;
+@@ -321,6 +354,44 @@ private:
+     bool m_appOverTrash { false }; // The app being dragged is over the trash: dropped there, it leaves the dock
+     bool m_pointerInside { false };
+     SkPoint m_restPos { -1e9f, -1e9f }; // Where the pen was when m_showTimer started
++
++    // Lens magnification state (fishTransition ramp + pointer tracking, suppressed while dragging/resizing)
++    CZLinearAnimation m_lensAnim { UInt32(100) };
++    float m_lensDurMs { 1.f }, m_lensFrom { 0.f }, m_lensTo { 0.f };
++    SkScalar m_lensAmount { 0.f };
++    bool m_lensHover { false }, m_lensApplied { false };
++    CZTimer m_lensLeaveTimer { [this](CZTimer *) {
++        // Re-check the real pointer position while magnified: icons grow up over the glass bar's
++        // top edge (outside the surface's input region), so a leave from the glass bar alone must
++        // not drop the wave while the pointer is still over a magnified icon.
++        const SkPoint pos { AKApp::Get()->pointer().pos() };
++        if (pointerInLensHotZone(pos) && m_progress >= 0.99 && !menuOpen() && !reordering() && !divider.dragging())
++        {
++            m_lensHover = true;
++            updateLensTarget();
++            m_lensLeaveTimer.start(DOCK_LENS_CHECK_MS);
++        }
++        else
++        {
++            m_lensHover = false;
++            m_labelSessionActive = false;
++            m_labelFirstTimer.stop();
++            hideLabels();
++            updateLensTarget();
++
++            if (m_autoHide && !divider.dragging() && !menuOpen() && !reordering() && !m_fly)
++                hide();
++        }
++    } };
++
++    // Label timing (penso/dock): 180ms on entering, immediate switching afterwards.
++    CZTimer m_labelFirstTimer { [this](CZTimer *) {
++        m_labelSessionActive = true;
++        if (m_hoveredItem)
++            showLabel(*m_hoveredItem.get());
++    } };
++    CZWeak<DockItem> m_hoveredItem;
++    bool m_labelSessionActive { false };
+     bool m_exposeShown { false };
+     bool m_autoHideSetting { true }; // m_autoHide is the effective one (also while fullscreen)
+     bool m_fullscreen { false };
+diff --git a/src/Surfaces/Dock.cpp b/src/Surfaces/Dock.cpp
+index f608d65..b375c09 100644
+--- a/src/Surfaces/Dock.cpp
++++ b/src/Surfaces/Dock.cpp
+@@ -1,5 +1,6 @@
+ #include <CZ/Core/CZEase.h>
+ #include <Surfaces/Dock.h>
++#include <CzZh.h>
+ #include <Core/FolderStack.h>
+ #include <Nodes/DockFrame.h>
+ #include <Core/Log.h>
+@@ -17,6 +18,7 @@
+ #include <CZ/XDG/XDGUri.h>
+ #include <algorithm>
+ #include <cmath>
++#include <limits>
+ #include <cstdlib>
+ #include <unistd.h>
+ #include <unordered_map>
+@@ -54,6 +56,17 @@ Dock::Dock(MScreen &screen) noexcept :
+         });
+     }
+ 
++    m_lensAnim.setDuration(100);
++    m_lensAnim.onUpdate.subscribe(this, [this](CZAnimation *a) {
++        setLensAmount(fishTransition(m_lensFrom, m_lensTo, SkScalar(m_lensDurMs * a->value()), SkScalar(m_lensDurMs)));
++    });
++    m_lensAnim.onFinish.subscribe(this, [this](CZAnimation *) {
++        setLensAmount(m_lensTo);
++
++        if (m_lensTo <= 0.f)
++            resetLensLayout();
++    });
++
+     screen.userData = this;
+     setScreen(&screen);
+     setScope("cz-shelf-dock");
+@@ -518,6 +531,9 @@ void Dock::layoutEvent(const CZLayoutEvent &event)
+ 
+     // Size, tile size or position changes move the thumbnail slots.
+     reportThumbnailRects();
++
++    if (m_lensApplied)
++        applyLensLayout();
+ }
+ 
+ Int32 Dock::shownMargin() const noexcept
+@@ -702,6 +718,12 @@ void Dock::setProgress(Float64 progress) noexcept
+ 
+     if (auto *frame { static_cast<DockFrame*>(decorations()) })
+         frame->setFrameOpacity(opacity);
++
++    if (m_progress < 0.999f && m_lensAmount > 0.f)
++    {
++        m_lensHover = false;
++        updateLensTarget();
++    }
+ }
+ 
+ bool Dock::eventFilter(const CZEvent &event, CZObject &target) noexcept
+@@ -714,10 +736,15 @@ bool Dock::eventFilter(const CZEvent &event, CZObject &target) noexcept
+     case CZEvent::Type::TabletToolEnter:
+         m_pointerInside = true;
+ 
++        if (m_progress >= 0.99)
++            m_lensLeaveTimer.start(DOCK_LENS_CHECK_MS);
++
+         if (m_slide.isRunning() && m_to == 0.0)
+             show(); // Re-entered while hiding: come back right away
+         else if (m_progress < 1.0 && !m_slide.isRunning())
+             m_showTimer.start(DOCK_SHOW_DELAY_MS);
++
++        updateLensTarget();
+         break;
+     case CZEvent::Type::PointerMove:
+     case CZEvent::Type::TabletToolMove:
+@@ -727,26 +754,55 @@ bool Dock::eventFilter(const CZEvent &event, CZObject &target) noexcept
+         const SkPoint pos { AKApp::Get()->pointer().pos() };
+         const bool still { event.isTabletEvent() && SkPoint::Distance(pos, m_restPos) <= 3.f };
+ 
+-        if (still)
+-            break;
++        if (!still)
++        {
++            m_restPos = pos;
+ 
+-        m_restPos = pos;
++            if (m_pointerInside && m_progress == 0.0 && !m_slide.isRunning())
++                m_showTimer.start(DOCK_SHOW_DELAY_MS);
++        }
+ 
+-        if (m_pointerInside && m_progress == 0.0 && !m_slide.isRunning())
+-            m_showTimer.start(DOCK_SHOW_DELAY_MS);
++        // Direct pointer tracking (penso/dock: no tracking spring, pointer position applied directly).
++        if (pointerInLensHotZone(pos) && m_progress >= 0.99)
++        {
++            m_lensHover = true;
++            m_lensLeaveTimer.start(DOCK_LENS_CHECK_MS);
++        }
++
++        updateLensTarget();
+         break;
+     }
+     case CZEvent::Type::PointerLeave:
+     case CZEvent::Type::TabletToolLeave:
++    {
++        // Magnified icons grow upwards over the glass bar's top edge (outside the input region).
++        // Leaving into that headroom must not hide or collapse the wave (penso/dock hover envelope).
++        const SkPoint pos { AKApp::Get()->pointer().pos() };
++
++        if ((m_lensHover || m_lensAmount > 0.f) && pointerInLensHotZone(pos) && !menuOpen() && !reordering())
++        {
++            m_pointerInside = true;
++            m_lensHover = true;
++            m_lensLeaveTimer.start(DOCK_LENS_CHECK_MS);
++            updateLensTarget();
++            break;
++        }
++
+         m_pointerInside = false;
+         m_showTimer.stop();
++        m_labelSessionActive = false;
++        m_labelFirstTimer.stop();
++        m_lensHover = false;
++        m_lensLeaveTimer.stop();
+         hideLabels();
++        updateLensTarget();
+ 
+         // Don't hide in the middle of a resize drag (see dividerDragEnded()), while a context
+         // menu is open (see menuClosed()) or while an app is being dragged (see endDrag()).
+         if (m_autoHide && !divider.dragging() && !menuOpen() && !reordering() && !m_fly)
+             hide();
+         break;
++    }
+     default:
+         break;
+     }
+@@ -1631,7 +1687,7 @@ void Dock::HoverLabel::setText(const std::string &string) noexcept
+ {
+     list.layout().setDisplay(YGDisplayNone);
+     rows.clear();
+-    text.setText(string);
++    text.setText(CzZh(string));
+     text.layout().setDisplay(YGDisplayFlex);
+ }
+ 
+@@ -1762,10 +1818,21 @@ void Dock::itemHoverChanged(DockItem &item, bool hovered) noexcept
+     if (hovered)
+     {
+         m_labelHideTimer.stop();
+-        showLabel(item);
++        m_hoveredItem = &item;
++
++        // penso/dock label timing: 180ms after first entering, then immediate switching.
++        if (m_labelSessionActive)
++            showLabel(item);
++        else if (!m_labelFirstTimer.running())
++            m_labelFirstTimer.start(DOCK_LABEL_FIRST_SHOW_MS);
+     }
+     else
++    {
++        if (m_hoveredItem == &item)
++            m_hoveredItem = nullptr;
++
+         m_labelHideTimer.start(DOCK_LABEL_HIDE_DELAY_MS);
++    }
+ }
+ 
+ void Dock::showLabel(DockItem &item) noexcept
+@@ -2021,7 +2088,7 @@ void Dock::menuClosed() noexcept
+ 
+ MMenuAction &Dock::addMenuAction(const std::string &text, std::function<void()> onClicked, bool enabled) noexcept
+ {
+-    auto action { std::make_unique<MMenuAction>(text, m_menuView.get()) };
++    auto action { std::make_unique<MMenuAction>(CzZh(text), m_menuView.get()) };
+     action->onClicked = std::move(onClicked);
+     action->setEnabled(enabled);
+     MMenuAction &ref { *action };
+@@ -2210,3 +2277,370 @@ void Dock::buildTrashMenu() noexcept
+         Log(CZInfo, CZLN, "Emptied the trash");
+     }, !empty);
+ }
++
++
++/* --------------------------- Native Dock Magnification (penso/dock) --------------------------- */
++// C++ port of penso/dock qml/DockModel.js:
++//   fishDisplacement(), fishDuration(), fishTransition(), lensLayout()
++// and docs/apple-dock-analysis.md (Apple Dock.app binary 2571.0.6.402):
++//   radius R = 3*cell, amplitude A = cell*(peak-1)*strength / (2*sin(pi/12)),
++//   warp(x) = x + A*sin(pi/2 * clamp((x-focus)/R, -1, 1)),
++//   duration = floor(1 + 42*ln(1 + |sizeDelta|/2)), cosine ease 0.5 - 0.5*cos(pi*t).
++
++SkScalar Dock::fishDisplacement(SkScalar distance, SkScalar radius, SkScalar amplitude) noexcept
++{
++    if (radius <= 0.f)
++        return 0.f;
++
++    constexpr SkScalar pi { 3.14159265358979323846f };
++    const SkScalar x { std::clamp(distance / radius, -1.f, 1.f) };
++    return amplitude * std::sin(x * pi * 0.5f);
++}
++
++UInt32 Dock::fishDurationMs(SkScalar sizeDelta) noexcept
++{
++    return static_cast<UInt32>(std::floor(1.0 + 42.0 * std::log(1.0 + std::fabs(double(sizeDelta)) / 2.0)));
++}
++
++SkScalar Dock::fishTransition(SkScalar from, SkScalar to, SkScalar elapsedMs, SkScalar durationMs) noexcept
++{
++    constexpr SkScalar pi { 3.14159265358979323846f };
++    const SkScalar t { durationMs > 0.f ? std::clamp(elapsedMs / durationMs, 0.f, 1.f) : 1.f };
++    return from + (to - from) * (0.5f - 0.5f * std::cos(pi * t));
++}
++
++Dock::LensLayoutResult Dock::computeLensLayout(int slotCount, int leftCount, SkScalar iconSize,
++                                               SkScalar maximum, SkScalar pointer, SkScalar amount,
++                                               SkScalar available) noexcept
++{
++    constexpr SkScalar pi { 3.14159265358979323846f };
++    LensLayoutResult out;
++
++    if (slotCount <= 0 || iconSize <= 0.f)
++        return out;
++
++    const SkScalar unit { iconSize / 40.f };
++    const SkScalar cell { 52.f * unit };
++    const SkScalar padding { 10.f * unit };
++    const SkScalar sepSlot { 16.f * unit };
++
++    SkScalar separatorStart { 0.f };
++    std::vector<SkScalar> base(slotCount);
++    SkScalar baseLength { padding };
++
++    for (int k = 0; k < slotCount; ++k)
++    {
++        if (k == leftCount)
++        {
++            separatorStart = baseLength;
++            baseLength += sepSlot;
++        }
++
++        base[k] = baseLength;
++        baseLength += cell;
++    }
++
++    if (leftCount >= slotCount)
++    {
++        separatorStart = baseLength;
++        baseLength += sepSlot;
++    }
++
++    baseLength += padding;
++
++    const SkScalar strength { std::clamp(amount, 0.f, 1.f) };
++    const SkScalar limit { available > 0.f ? available : 1.0e9f };
++    const SkScalar peak { std::clamp(maximum, 1.f, 2.f) };
++    const SkScalar radius { 3.f * cell };
++    const SkScalar amplitude { cell * (peak - 1.f) * strength / (2.f * std::sin(pi / 12.f)) };
++
++    auto warp = [radius, amplitude](SkScalar pos, SkScalar focus) noexcept -> SkScalar {
++        return pos + fishDisplacement(pos - focus, radius, amplitude);
++    };
++
++    struct Metrics { SkScalar projected, offset, left, length; };
++    auto metrics = [&](SkScalar focus) noexcept -> Metrics {
++        const SkScalar left { warp(0.f, focus) };
++        const SkScalar right { warp(baseLength, focus) };
++        const SkScalar length { right - left };
++        const SkScalar visible { std::min(length, limit) };
++        const SkScalar room { std::max(0.f, (limit - visible) * 0.5f) };
++        const SkScalar offset { std::clamp((left + right - baseLength) * 0.5f, -room, room) };
++        return { focus - left + (baseLength - visible) * 0.5f + offset, offset, left, length };
++    };
++
++    SkScalar low { 0.f }, high { baseLength };
++
++    if (pointer <= metrics(low).projected)
++        high = low;
++    else if (pointer >= metrics(high).projected)
++        low = high;
++    else
++    {
++        for (int step = 0; step < 18; ++step) // Same 18 bisection steps as DockModel.js
++        {
++            const SkScalar middle { (low + high) * 0.5f };
++
++            if (metrics(middle).projected < pointer)
++                low = middle;
++            else
++                high = middle;
++        }
++    }
++
++    const SkScalar focus { (low + high) * 0.5f };
++    const Metrics resolved { metrics(focus) };
++
++    out.baseLength = baseLength;
++    out.length = resolved.length;
++    out.offset = resolved.offset;
++    out.visibleLength = std::min(resolved.length, limit);
++    out.position.resize(slotCount);
++    out.extent.resize(slotCount);
++    out.scale.resize(slotCount);
++
++    for (int k = 0; k < slotCount; ++k)
++    {
++        const SkScalar start { warp(base[k], focus) };
++        const SkScalar end { warp(base[k] + cell, focus) };
++        const SkScalar extent { std::max(1.f, end - start) };
++        out.position[k] = start - resolved.left;
++        out.extent[k] = extent;
++        out.scale[k] = extent / cell;
++    }
++
++    out.separator = warp(separatorStart + 8.f * unit, focus) - resolved.left;
++    out.sepExtent = std::max(1.f, warp(separatorStart + sepSlot, focus) - warp(separatorStart, focus));
++    return out;
++}
++
++void Dock::collectLensItems(std::vector<DockItem*> &left, std::vector<DockItem*> &right) const noexcept
++{
++    left.clear();
++    right.clear();
++
++    for (AKNode *n : apps.children())
++        if (auto *item { dynamic_cast<DockItem*>(n) })
++            if (!item->removing)
++                left.push_back(item);
++
++    for (AKNode *n : others.children())
++        if (auto *item { dynamic_cast<DockItem*>(n) })
++            if (!item->removing)
++                right.push_back(item);
++}
++
++bool Dock::pointerInLensHotZone(const SkPoint &pos) const noexcept
++{
++    const SkIRect r { worldRect() }; // The dock rect (glass bar) in screen coordinates
++
++    if (r.width() <= 0)
++        return false;
++
++    const SkScalar extraUp { m_metrics.tile * (LENS_PEAK_MAGNIFICATION - 1.f) + 12.f };
++    const auto *frame { static_cast<DockFrame*>(decorations()) };
++    const Int32 bottomPad { frame ? frame->margins().fBottom : DockFrame::BaseMargins().fBottom };
++
++    if (pos.x() < SkScalar(r.x()) || pos.x() > SkScalar(r.right()))
++        return false;
++
++    if (pos.y() < SkScalar(r.y()) - extraUp || pos.y() > SkScalar(r.bottom() + bottomPad))
++        return false;
++
++    return true;
++}
++
++void Dock::updateLensTarget() noexcept
++{
++    const SkPoint pos { AKApp::Get()->pointer().pos() };
++    std::vector<DockItem*> left, right;
++    collectLensItems(left, right);
++
++    bool itemsStable { !left.empty() || !right.empty() };
++
++    for (const DockItem *it : left)
++        if (std::fabs(it->itemScale() - 1.f) > 0.001f) { itemsStable = false; break; }
++
++    if (itemsStable)
++        for (const DockItem *it : right)
++            if (std::fabs(it->itemScale() - 1.f) > 0.001f) { itemsStable = false; break; }
++
++    // penso/dock magnify condition: hover inside hot zone, expanded, not dragging/resizing/menu.
++    const bool want { pointerInLensHotZone(pos) &&
++                      m_progress >= 0.99f &&
++                      itemsStable &&
++                      !reordering() && !m_dndInside && !m_dnd && !m_fly &&
++                      !divider.dragging() && !menuOpen() &&
++                      m_bounces.empty() };
++
++    if (want != m_lensHover)
++    {
++        m_lensHover = want;
++
++        if (want)
++        {
++            // penso: onMagnifyChanged -> labelDelay.restart() (180 ms)
++            if (!m_labelSessionActive)
++                m_labelFirstTimer.start(DOCK_LABEL_FIRST_SHOW_MS);
++
++            m_lensLeaveTimer.start(DOCK_LENS_CHECK_MS);
++        }
++        else
++        {
++            m_labelSessionActive = false;
++            m_labelFirstTimer.stop();
++            hideLabels();
++        }
++    }
++
++    if (m_lensTo != (m_lensHover ? 1.f : 0.f))
++    {
++        m_lensFrom = m_lensAmount;
++        m_lensTo = m_lensHover ? 1.f : 0.f;
++
++        // penso: rampDuration = fishDuration(cell * (maximumMagnification - 1) * (rampTarget - rampFrom))
++        const SkScalar cell { 52.f * (m_metrics.tile / 40.f) };
++        const SkScalar sizeDelta { cell * (LENS_PEAK_MAGNIFICATION - 1.f) * (m_lensTo - m_lensFrom) };
++        m_lensDurMs = SkScalar(std::max<UInt32>(1, fishDurationMs(sizeDelta)));
++        m_lensAnim.setDuration(static_cast<UInt32>(std::lround(m_lensDurMs)));
++        m_lensAnim.reset();
++    }
++
++    if (m_lensAmount > 0.f && !m_lensAnim.isRunning())
++        applyLensLayout();
++}
++
++void Dock::setLensAmount(SkScalar amount) noexcept
++{
++    m_lensAmount = std::clamp(amount, 0.f, 1.f);
++    applyLensLayout();
++}
++
++void Dock::resetLensItemLayout(DockItem &item) noexcept
++{
++    const float nan { std::numeric_limits<float>::quiet_NaN() };
++    item.icon.layout().setPositionType(YGPositionTypeRelative);
++    item.icon.layout().setPosition(YGEdgeLeft, nan);
++    item.icon.layout().setPosition(YGEdgeTop, nan);
++    item.icon.layout().setPosition(YGEdgeRight, nan);
++    item.icon.layout().setPosition(YGEdgeBottom, nan);
++    item.icon.layout().setWidthPercent(100.f);
++    item.icon.layout().setHeightPercent(100.f);
++}
++
++void Dock::resetLensLayout() noexcept
++{
++    m_lensAnim.pause();
++    m_lensLeaveTimer.stop();
++    m_lensApplied = false;
++    m_lensAmount = 0.f;
++    m_lensHover = false;
++    m_lensFrom = 0.f;
++    m_lensTo = 0.f;
++
++    std::vector<DockItem*> left, right;
++    collectLensItems(left, right);
++
++    for (DockItem *it : left)
++        resetLensItemLayout(*it);
++
++    for (DockItem *it : right)
++        resetLensItemLayout(*it);
++
++    if (m_trash && std::find(right.begin(), right.end(), m_trash.get()) == right.end())
++        resetLensItemLayout(*m_trash);
++
++    items.layout().setWidthAuto();
++    divider.layout().setPositionType(YGPositionTypeRelative);
++    applyMetrics(); // Restores paddings, gaps, item metrics, divider metrics, input region, hit areas
++    layout().calculate();
++    reportThumbnailRects();
++}
++
++void Dock::applyLensLayout() noexcept
++{
++    if (m_lensAmount <= 0.0005f)
++    {
++        if (m_lensApplied)
++            resetLensLayout();
++
++        return;
++    }
++
++    std::vector<DockItem*> left, right;
++    collectLensItems(left, right);
++
++    const int leftCount { int(left.size()) };
++    const int slotCount { leftCount + int(right.size()) };
++
++    if (slotCount <= 0)
++        return;
++
++    const SkScalar iconSize { m_metrics.tile };
++
++    if (iconSize <= 0.f)
++        return;
++
++    m_lensApplied = true;
++
++    // Mouse position along the content axis (DockModel.js: pointer = axis + axisOffset + ...).
++    const SkScalar posX { AKApp::Get()->pointer().pos().x() };
++    const SkScalar localX { posX - SkScalar(items.worldRect().x()) };
++    const SkScalar available { SkScalar(availableWidth()) };
++
++    SkScalar offsetGuess { 0.f }, baseGuess { 0.f }, visibleGuess { 0.f };
++    LensLayoutResult lens;
++
++    // Two fixed-point passes make (pointer, axisOffset, visibleLength) consistent with DockShelf.qml.
++    for (int iter = 0; iter < 2; ++iter)
++    {
++        const SkScalar pointer { localX + offsetGuess + (baseGuess - visibleGuess) * 0.5f };
++        lens = computeLensLayout(slotCount, leftCount, iconSize, LENS_PEAK_MAGNIFICATION, pointer, m_lensAmount, available);
++        offsetGuess = lens.offset;
++        baseGuess = lens.baseLength;
++        visibleGuess = lens.visibleLength;
++    }
++
++    // Yoga flex row: slots butt together with extent widths (spacing is already warped inside each
++    // extent, see lensLayout). Left/right paddings are the warped end margins, so Yoga computes
++    // exactly the lens positions and total length without touching any parent/child structure.
++    items.layout().setGap(YGGutterColumn, 0.f);
++    apps.layout().setGap(YGGutterColumn, 0.f);
++    others.layout().setGap(YGGutterColumn, 0.f);
++    items.layout().setPadding(YGEdgeTop, m_metrics.paddingTop);
++    items.layout().setPadding(YGEdgeBottom, m_metrics.paddingBottom);
++
++    auto applyItem = [&lens, iconSize](DockItem *item, int slotIdx) noexcept {
++        const SkScalar extent { std::max(1.f, lens.extent[slotIdx]) };
++        const SkScalar iconW { iconSize * lens.scale[slotIdx] };
++
++        item->layout().setMargin(YGEdgeLeft, 0.f);
++        item->layout().setMargin(YGEdgeRight, 0.f);
++        item->layout().setWidth(extent);
++        item->layout().setHeight(iconSize); // Keep item box height unchanged: baseline & indicator stay put
++
++        item->icon.layout().setPositionType(YGPositionTypeAbsolute);
++        item->icon.layout().setWidth(iconW);
++        item->icon.layout().setHeight(iconW);
++        item->icon.layout().setPosition(YGEdgeLeft, (extent - iconW) * 0.5f);
++        item->icon.layout().setPosition(YGEdgeTop, iconSize - iconW); // Bottom edge fixed at baseline
++    };
++
++    for (int i = 0; i < leftCount; ++i)
++        applyItem(left[i], i);
++
++    for (int i = 0; i < int(right.size()); ++i)
++        applyItem(right[i], leftCount + i);
++
++    divider.layout().setWidth(lens.sepExtent);
++
++    const SkScalar leftPad { std::max(0.f, lens.position[0]) };
++    const SkScalar lastEnd { lens.position[slotCount - 1] + lens.extent[slotCount - 1] };
++    const SkScalar rightPad { std::max(0.f, lens.length - lastEnd) };
++
++    items.layout().setPadding(YGEdgeLeft, leftPad);
++    items.layout().setPadding(YGEdgeRight, rightPad);
++    items.layout().setWidthAuto();
++
++    layout().calculate();
++}
