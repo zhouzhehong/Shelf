@@ -523,9 +523,6 @@ void Dock::layoutEvent(const CZLayoutEvent &event)
 
     // Size, tile size or position changes move the thumbnail slots.
     reportThumbnailRects();
-
-    if (m_lensApplied)
-        applyLensLayout();
 }
 
 Int32 Dock::shownMargin() const noexcept
@@ -546,12 +543,19 @@ Int32 Dock::hiddenMargin() const noexcept
 
 void Dock::updateInputRegion() noexcept
 {
+    if (m_lensApplied)
+    {
+        syncLensInputRegion();
+        return;
+    }
+
     // Surface-local: the dock rect, extended down to the bottom of the surface (below the screen
     // edge while shown). The shadow margins and the headroom above take no input.
     auto *frame { static_cast<DockFrame*>(decorations()) };
     const SkIRect m { frame ? frame->margins() : DockFrame::BaseMargins() };
     const Int32 width { std::max(1, Int32(layout().calculatedWidth())) };
     m_lensInputExtraTop = 0;
+    m_lensInputLastWidth = width;
     SkRegion region { SkIRect::MakeXYWH(m.fLeft, m.fTop, width, Int32(std::lround(m_metrics.height)) + m.fBottom) };
     setCustomInputRegion(&region);
 }
@@ -2420,6 +2424,7 @@ bool Dock::pointerInLensHotZone(const SkPoint &pos) const noexcept
 }
 
 // penso/dock DockShelf.qml function trackPointer() (1:1 translation, bottom edge horizontal).
+// penso/dock DockShelf.qml function trackPointer() (1:1 translation, bottom edge horizontal).
 void Dock::trackLensPointer() noexcept
 {
     // 原版: if (host.contextMenuOpen) return
@@ -2454,6 +2459,11 @@ void Dock::trackLensPointer() noexcept
 
     // 原版: pointer = axis + axisOffset + (baseLength - visibleLength) / 2
     m_lensPointerPos = axis + m_lensAxisOffset + (m_lensBaseLength - visibleLength) * 0.5f;
+
+    // penso DockShelf.qml `lens` is a reactive binding on lensPointer: moving the pointer over the
+    // icons re-evaluates the wave immediately, even after the magnification ramp has finished.
+    if (m_lensApplied && m_lensAmount > 0.f)
+        applyLensLayout();
 }
 
 // penso/dock DockShelf.qml magnify / onMagnifyChanged + binding refresh.
@@ -2536,7 +2546,9 @@ void Dock::syncLensInputRegion() noexcept
 {
     auto *frame { static_cast<DockFrame*>(decorations()) };
     const SkIRect m { frame ? frame->margins() : DockFrame::BaseMargins() };
-    const Int32 width { std::max(1, Int32(layout().calculatedWidth())) };
+    const Int32 width { m_lensTargetLength > 1.f
+        ? Int32(std::lround(m_lensTargetLength))
+        : std::max(1, Int32(layout().calculatedWidth())) };
     const Int32 glassH { Int32(std::lround(m_metrics.height)) };
     Int32 extraTop { 0 };
 
@@ -2546,9 +2558,10 @@ void Dock::syncLensInputRegion() noexcept
         extraTop = int(std::lround(maxGrow * m_lensAmount));
     }
 
-    if (extraTop != m_lensInputExtraTop)
+    if (extraTop != m_lensInputExtraTop || width != m_lensInputLastWidth)
     {
         m_lensInputExtraTop = extraTop;
+        m_lensInputLastWidth = width;
         SkRegion region { SkIRect::MakeXYWH(m.fLeft, m.fTop - extraTop, width, glassH + extraTop + m.fBottom) };
         setCustomInputRegion(&region);
     }
@@ -2564,6 +2577,18 @@ void Dock::setLensAmount(SkScalar amount) noexcept
 void Dock::resetLensItemLayout(DockItem &item) noexcept
 {
     const float nan { std::numeric_limits<float>::quiet_NaN() };
+    item.layout().setPositionType(YGPositionTypeRelative);
+    item.layout().setPosition(YGEdgeLeft, nan);
+    item.layout().setPosition(YGEdgeTop, nan);
+    item.layout().setPosition(YGEdgeRight, nan);
+    item.layout().setPosition(YGEdgeBottom, nan);
+    item.layout().setMargin(YGEdgeLeft, 0.f);
+    item.layout().setMargin(YGEdgeTop, 0.f);
+    item.layout().setMargin(YGEdgeRight, 0.f);
+    item.layout().setMargin(YGEdgeBottom, 0.f);
+    item.layout().setWidthAuto();
+    item.layout().setHeightAuto();
+
     item.icon.layout().setPositionType(YGPositionTypeRelative);
     item.icon.layout().setPosition(YGEdgeLeft, nan);
     item.icon.layout().setPosition(YGEdgeTop, nan);
@@ -2588,6 +2613,7 @@ void Dock::resetLensLayout() noexcept
     m_lensTo = 0.f;
     m_lensPointerPos = 0.f;
     m_lensInputExtraTop = 0;
+    m_lensTargetLength = 0.f;
 
     std::vector<DockItem*> left, right;
     collectLensItems(left, right);
@@ -2601,20 +2627,43 @@ void Dock::resetLensLayout() noexcept
     if (m_trash && std::find(right.begin(), right.end(), m_trash.get()) == right.end())
         resetLensItemLayout(*m_trash);
 
+    const float nan { std::numeric_limits<float>::quiet_NaN() };
+    for (AKNode *node : { static_cast<AKNode*>(&items), static_cast<AKNode*>(&apps), static_cast<AKNode*>(&others), static_cast<AKNode*>(&divider) })
+    {
+        node->layout().setPositionType(YGPositionTypeRelative);
+        node->layout().setPosition(YGEdgeLeft, nan);
+        node->layout().setPosition(YGEdgeTop, nan);
+        node->layout().setPosition(YGEdgeRight, nan);
+        node->layout().setPosition(YGEdgeBottom, nan);
+        node->layout().setPadding(YGEdgeLeft, 0.f);
+        node->layout().setPadding(YGEdgeRight, 0.f);
+        node->layout().setPadding(YGEdgeTop, 0.f);
+        node->layout().setPadding(YGEdgeBottom, 0.f);
+    }
+
+    layout().setWidthAuto();
+    layout().setHeightAuto();
     items.layout().setWidthAuto();
-    divider.layout().setPositionType(YGPositionTypeRelative);
+    items.layout().setHeightAuto();
+    apps.layout().setWidthAuto();
+    apps.layout().setHeightAuto();
+    others.layout().setWidthAuto();
+    others.layout().setHeightAuto();
+
     applyMetrics();
-    layout().calculate();
     reportThumbnailRects();
+    updateInputRegion();
 }
 
 static thread_local bool t_inLensApply { false };
+
 
 void Dock::applyLensLayout() noexcept
 {
     if (t_inLensApply)
         return;
     struct Guard { Guard(){ t_inLensApply = true; } ~Guard(){ t_inLensApply = false; } } guard;
+
     if (m_lensAmount <= 0.0005f)
     {
         if (m_lensApplied)
@@ -2630,90 +2679,129 @@ void Dock::applyLensLayout() noexcept
     const int slotCount { leftCount + int(right.size()) };
 
     if (slotCount <= 0)
+    {
+        if (m_lensApplied)
+            resetLensLayout();
         return;
+    }
 
     const SkScalar iconSize { m_metrics.tile };
-
     if (iconSize <= 0.f)
         return;
 
+    // 原版 DockShelf.qml readonly property var lens: DockModel.lensLayout(..., lensPointer, lensAmount, host.width)
+    const SkScalar available { SkScalar(std::max(1, availableWidth())) };
+    const LensLayoutResult lens { computeLensLayout(slotCount, leftCount, iconSize, LENS_PEAK_MAGNIFICATION,
+                                                   m_lensPointerPos, m_lensAmount, available) };
+
     m_lensApplied = true;
-
-    // Mouse position along the content axis (DockModel.js: pointer = axis + axisOffset + ...).
-    const SkScalar posX { AKApp::Get()->pointer().pos().x() };
-    const SkScalar localX { posX - SkScalar(items.worldRect().x()) };
-    const SkScalar available { SkScalar(availableWidth()) };
-
-    SkScalar offsetGuess { 0.f }, baseGuess { 0.f }, visibleGuess { 0.f };
-    LensLayoutResult lens;
-
-    // Two fixed-point passes make (pointer, axisOffset, visibleLength) consistent with DockShelf.qml.
-    for (int iter = 0; iter < 2; ++iter)
-    {
-        const SkScalar pointer { localX + offsetGuess + (baseGuess - visibleGuess) * 0.5f };
-        lens = computeLensLayout(slotCount, leftCount, iconSize, LENS_PEAK_MAGNIFICATION, pointer, m_lensAmount, available);
-        offsetGuess = lens.offset;
-        baseGuess = lens.baseLength;
-        visibleGuess = lens.visibleLength;
-    }
-
-    // Yoga flex row: slots butt together with extent widths (spacing is already warped inside each
-    // extent, see lensLayout). Left/right paddings are the warped end margins, so Yoga computes
-    // exactly the lens positions and total length without touching any parent/child structure.
-    items.layout().setGap(YGGutterColumn, 0.f);
-    apps.layout().setGap(YGGutterColumn, 0.f);
-    others.layout().setGap(YGGutterColumn, 0.f);
-    items.layout().setPadding(YGEdgeTop, m_metrics.paddingTop);
-    items.layout().setPadding(YGEdgeBottom, m_metrics.paddingBottom);
-
-    auto applyItem = [&lens, iconSize](DockItem *item, int slotIdx) noexcept {
-        const SkScalar extent { std::max(1.f, std::round(lens.extent[slotIdx])) };
-        const int iconW { std::max(1, int(std::lround(iconSize * lens.scale[slotIdx]))) };
-        const SkScalar iconWf { SkScalar(iconW) };
-        const int left { int(std::lround((extent - iconWf) * 0.5)) };
-        const int top { int(std::lround(iconSize)) - iconW };
-
-        item->layout().setMargin(YGEdgeLeft, 0.f);
-        item->layout().setMargin(YGEdgeRight, 0.f);
-        item->layout().setWidth(extent);
-        item->layout().setHeight(iconSize); // Keep item box height unchanged: baseline & indicator stay put
-
-        // Keep DockIcon's native shadowed-image pipeline consistent with the size we ask of it:
-        // fullSize == icon size (never hits the tiny-growing-icon branch) and shadow margin scales
-        // with iconW. All integers so frame insets land on exact pixel boundaries (solid, opaque icon).
-        // Same contract as DockItem::applySize(): fullSize and shadowMargin stay tied to the base tile size.
-        item->icon.setFullSize(iconSize);
-        item->icon.setShadowMargin(DockIcon::MarginFor(iconSize));
-
-        item->icon.layout().setPositionType(YGPositionTypeAbsolute);
-        item->icon.layout().setWidth(iconWf);
-        item->icon.layout().setHeight(iconWf);
-        item->icon.layout().setPosition(YGEdgeLeft, left);
-        item->icon.layout().setPosition(YGEdgeTop, top); // Bottom edge fixed at baseline
-        const float nan { std::numeric_limits<float>::quiet_NaN() };
-        item->icon.layout().setPosition(YGEdgeRight, nan);
-        item->icon.layout().setPosition(YGEdgeBottom, nan);
-    };
-
-    for (int i = 0; i < leftCount; ++i)
-        applyItem(left[i], i);
-
-    for (int i = 0; i < int(right.size()); ++i)
-        applyItem(right[i], leftCount + i);
-
-    divider.layout().setWidth(lens.sepExtent);
-
-    const SkScalar leftPad { std::max(0.f, lens.position[0]) };
-    const SkScalar lastEnd { lens.position[slotCount - 1] + lens.extent[slotCount - 1] };
-    const SkScalar rightPad { std::max(0.f, lens.length - lastEnd) };
-
-    items.layout().setPadding(YGEdgeLeft, leftPad);
-    items.layout().setPadding(YGEdgeRight, rightPad);
-    items.layout().setWidthAuto();
-
     m_lensVisibleLength = lens.visibleLength;
     m_lensBaseLength = lens.baseLength;
     m_lensAxisOffset = lens.offset;
 
-    layout().calculate();
+    // penso DockShelf.qml:
+    //   shelf.width = visibleLength; glass.width = shelf.width, glass.height = 64*unit (height fixed!)
+    //   slot.x = place.position; slot.width = place.extent
+    //   AppTile (icon): iconSize = shelf.iconSize * place.scale; width = iconSize; height = iconSize
+    //                   x = (slot.width - width) / 2;  y = iconBaseline - height (bottom fixed!)
+    // Map 1:1 onto Dock's existing item tree:
+    //   items = shelf content box (width = visibleLength, height = m_metrics.height, no extra padding)
+    //   apps / others = slot groups at the exact x of their first slot (top = m_metrics.paddingTop, height = iconSize)
+    //   item = the square icon box (width = iconW, height = iconW, bottom on baseline iconSize),
+    //          while item->icon keeps its native widthPercent(100)/heightPercent(100) follow.
+    const float nan { std::numeric_limits<float>::quiet_NaN() };
+    const SkScalar visibleLength { std::max(1.f, lens.visibleLength) };
+    const SkScalar glassHeight { std::max(1.f, m_metrics.height) };
+    m_lensTargetLength = visibleLength;
+
+    layout().setWidth(visibleLength);
+    layout().setHeight(glassHeight);
+
+    items.layout().setPositionType(YGPositionTypeRelative);
+    items.layout().setWidth(visibleLength);
+    items.layout().setHeight(glassHeight);
+    items.layout().setPadding(YGEdgeLeft, 0.f);
+    items.layout().setPadding(YGEdgeRight, 0.f);
+    items.layout().setPadding(YGEdgeTop, 0.f);
+    items.layout().setPadding(YGEdgeBottom, 0.f);
+    items.layout().setGap(YGGutterColumn, 0.f);
+
+    auto setupGroup = [&](AKNode &group, float groupLeftInItems, float groupWidth) noexcept {
+        group.layout().setPositionType(YGPositionTypeAbsolute);
+        group.layout().setPosition(YGEdgeLeft, groupLeftInItems);
+        group.layout().setPosition(YGEdgeTop, m_metrics.paddingTop);
+        group.layout().setPosition(YGEdgeRight, nan);
+        group.layout().setPosition(YGEdgeBottom, nan);
+        group.layout().setWidth(std::max(0.f, groupWidth));
+        group.layout().setHeight(iconSize);
+        group.layout().setPadding(YGEdgeLeft, 0.f);
+        group.layout().setPadding(YGEdgeRight, 0.f);
+        group.layout().setPadding(YGEdgeTop, 0.f);
+        group.layout().setPadding(YGEdgeBottom, 0.f);
+        group.layout().setGap(YGGutterColumn, 0.f);
+        group.layout().setMargin(YGEdgeLeft, 0.f);
+        group.layout().setMargin(YGEdgeRight, 0.f);
+        group.layout().setMargin(YGEdgeTop, 0.f);
+        group.layout().setMargin(YGEdgeBottom, 0.f);
+    };
+
+    const SkScalar appOrigin { leftCount > 0 ? lens.position[0] : 0.f };
+    const SkScalar appEnd { leftCount > 0 ? (lens.position[leftCount - 1] + lens.extent[leftCount - 1]) : appOrigin };
+    setupGroup(apps, appOrigin, std::max(0.f, appEnd - appOrigin));
+
+    const SkScalar otherOrigin { leftCount < slotCount ? lens.position[leftCount] : appEnd };
+    const SkScalar otherEnd { leftCount < slotCount ? (lens.position[slotCount - 1] + lens.extent[slotCount - 1]) : otherOrigin };
+    setupGroup(others, otherOrigin, std::max(0.f, otherEnd - otherOrigin));
+
+    auto applyItem = [&](DockItem *item, int slotIdx, SkScalar groupOrigin) noexcept {
+        const SkScalar iconW { std::max(1.f, iconSize * lens.scale[slotIdx]) };
+        // 原版 icon.x = (slot.width - icon.width) / 2; slot.x = place.position
+        const SkScalar iconLeftInItems { lens.position[slotIdx] + (lens.extent[slotIdx] - iconW) * 0.5f };
+        const SkScalar itemLeft { iconLeftInItems - groupOrigin };
+        const SkScalar itemTop { iconSize - iconW }; // Bottom on baseline iconSize, grows upward
+
+        item->layout().setPositionType(YGPositionTypeAbsolute);
+        item->layout().setWidth(iconW);
+        item->layout().setHeight(iconW);
+        item->layout().setPosition(YGEdgeLeft, itemLeft);
+        item->layout().setPosition(YGEdgeTop, itemTop);
+        item->layout().setPosition(YGEdgeRight, nan);
+        item->layout().setPosition(YGEdgeBottom, nan);
+        item->layout().setMargin(YGEdgeLeft, 0.f);
+        item->layout().setMargin(YGEdgeTop, 0.f);
+        item->layout().setMargin(YGEdgeRight, 0.f);
+        item->layout().setMargin(YGEdgeBottom, 0.f);
+
+        // Native DockItem contract (see DockItem constructor and applySize()):
+        item->icon.layout().setPositionType(YGPositionTypeRelative);
+        item->icon.layout().setWidthPercent(100.f);
+        item->icon.layout().setHeightPercent(100.f);
+        item->icon.layout().setPosition(YGEdgeLeft, nan);
+        item->icon.layout().setPosition(YGEdgeTop, nan);
+        item->icon.layout().setPosition(YGEdgeRight, nan);
+        item->icon.layout().setPosition(YGEdgeBottom, nan);
+        item->icon.setFullSize(iconSize);
+        item->icon.setShadowMargin(DockIcon::MarginFor(iconSize));
+
+        // Running indicator dot stays on the glass bottom line (same formula as DockItem::applySize).
+        const SkScalar dot { SkScalar(std::max(3, Int32(std::lround(iconSize * 4.f / DOCK_TILE_SIZE_DEFAULT)))) };
+        item->indicator.layout().setWidth(dot);
+        item->indicator.layout().setHeight(dot);
+        item->indicator.layout().setPosition(YGEdgeLeft, std::round((iconW - dot) * 0.5f));
+        item->indicator.layout().setPosition(YGEdgeTop,
+            std::round(iconW + std::max(0.f, (m_metrics.paddingBottom - dot) * 0.5f)));
+    };
+
+    for (int i = 0; i < leftCount; ++i)
+        applyItem(left[i], i, appOrigin);
+
+    for (int i = 0; i < int(right.size()); ++i)
+        applyItem(right[i], leftCount + i, otherOrigin);
+
+    divider.layout().setPositionType(YGPositionTypeAbsolute);
+    divider.layout().setWidth(lens.sepExtent);
+    divider.layout().setPosition(YGEdgeLeft, lens.separator - lens.sepExtent * 0.5f);
+    divider.layout().setPosition(YGEdgeTop, m_metrics.paddingTop);
+
+    syncLensInputRegion();
 }

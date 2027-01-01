@@ -368,6 +368,8 @@ private:
     SkScalar m_lensVisibleLength { 0.f }, m_lensBaseLength { 0.f }, m_lensAxisOffset { 0.f };
     std::chrono::steady_clock::time_point m_lensLastFrame {};
     int m_lensInputExtraTop { 0 };
+    SkScalar m_lensTargetLength { 0.f };
+    int m_lensInputLastWidth { -1 };
 
     void trackLensPointer() noexcept;
     void onLensFrame() noexcept;
