@@ -1,6 +1,7 @@
 #ifndef DOCK_H
 #define DOCK_H
 
+#include <chrono>
 #include <optional>
 #include <Core/Types.h>
 #include <Core/Shelf.h>
@@ -355,33 +356,37 @@ private:
     bool m_pointerInside { false };
     SkPoint m_restPos { -1e9f, -1e9f }; // Where the pen was when m_showTimer started
 
-    // Lens magnification state (fishTransition ramp + pointer tracking, suppressed while dragging/resizing)
-    CZLinearAnimation m_lensAnim { UInt32(100) };
-    float m_lensDurMs { 1.f }, m_lensFrom { 0.f }, m_lensTo { 0.f };
+    // Lens magnification state: 1:1 port of penso/dock DockShelf.qml (rampFrom/rampTarget/rampElapsed/rampDuration,
+    // hoverActive, magnify, onMagnifyChanged, FrameAnimation). Driven by real elapsed time, never restarts a running CZAnimation.
+    SkScalar m_lensDurMs { 1.f }, m_lensFrom { 0.f }, m_lensTo { 0.f };
     SkScalar m_lensAmount { 0.f };
-    bool m_lensHover { false }, m_lensApplied { false };
-    CZTimer m_lensLeaveTimer { [this](CZTimer *) {
-        // Re-check the real pointer position while magnified: icons grow up over the glass bar's
-        // top edge (outside the surface's input region), so a leave from the glass bar alone must
-        // not drop the wave while the pointer is still over a magnified icon.
-        const SkPoint pos { AKApp::Get()->pointer().pos() };
-        if (pointerInLensHotZone(pos) && m_progress >= 0.99 && !menuOpen() && !reordering() && !divider.dragging())
-        {
-            m_lensHover = true;
-            updateLensTarget();
-            m_lensLeaveTimer.start(DOCK_LENS_CHECK_MS);
-        }
-        else
-        {
-            m_lensHover = false;
-            m_labelSessionActive = false;
-            m_labelFirstTimer.stop();
-            hideLabels();
-            updateLensTarget();
+    SkScalar m_lensElapsedMs { 0.f };      // penso: rampElapsed
+    bool m_lensHover { false };            // penso: hoverActive
+    bool m_lensMagnify { false };          // penso: magnify (onMagnifyChanged fires only when this flips)
+    bool m_lensApplied { false };
+    SkScalar m_lensPointerPos { 0.f };     // penso: pointer
+    SkScalar m_lensVisibleLength { 0.f }, m_lensBaseLength { 0.f }, m_lensAxisOffset { 0.f };
+    std::chrono::steady_clock::time_point m_lensLastFrame {};
+    int m_lensInputExtraTop { 0 };
 
-            if (m_autoHide && !divider.dragging() && !menuOpen() && !reordering() && !m_fly)
-                hide();
-        }
+    void trackLensPointer() noexcept;
+    void onLensFrame() noexcept;
+    void syncLensInputRegion() noexcept;
+
+    // penso/dock FrameAnimation: FrameAnimation { running: shelf.rampElapsed < shelf.rampDuration ... }
+    CZTimer m_lensFrameTimer { [this](CZTimer *) { onLensFrame(); } };
+
+    // Pure fallback poller while lens is active or animating (e.g. pointer left the surface's input region).
+    // Never writes m_lensHover directly: always goes through trackLensPointer() + updateLensTarget().
+    CZTimer m_lensLeaveTimer { [this](CZTimer *) {
+        if (!m_lensHover && m_lensAmount <= 0.f && !m_lensFrameTimer.running())
+            return;
+
+        trackLensPointer();
+        updateLensTarget();
+
+        if (m_lensHover || m_lensAmount > 0.f || m_lensFrameTimer.running())
+            m_lensLeaveTimer.start(DOCK_LENS_CHECK_MS);
     } };
 
     // Label timing (penso/dock): 180ms on entering, immediate switching afterwards.

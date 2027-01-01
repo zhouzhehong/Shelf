@@ -1,3 +1,4 @@
+#include <chrono>
 #include <CZ/Core/CZEase.h>
 #include <Surfaces/Dock.h>
 #include <CzZh.h>
@@ -56,16 +57,7 @@ Dock::Dock(MScreen &screen) noexcept :
         });
     }
 
-    m_lensAnim.setDuration(100);
-    m_lensAnim.onUpdate.subscribe(this, [this](CZAnimation *a) {
-        setLensAmount(fishTransition(m_lensFrom, m_lensTo, SkScalar(m_lensDurMs * a->value()), SkScalar(m_lensDurMs)));
-    });
-    m_lensAnim.onFinish.subscribe(this, [this](CZAnimation *) {
-        setLensAmount(m_lensTo);
-
-        if (m_lensTo <= 0.f)
-            resetLensLayout();
-    });
+    // Lens ramp driven by m_lensFrameTimer (penso/dock FrameAnimation), initialized in Dock.h.
 
     screen.userData = this;
     setScreen(&screen);
@@ -559,6 +551,7 @@ void Dock::updateInputRegion() noexcept
     auto *frame { static_cast<DockFrame*>(decorations()) };
     const SkIRect m { frame ? frame->margins() : DockFrame::BaseMargins() };
     const Int32 width { std::max(1, Int32(layout().calculatedWidth())) };
+    m_lensInputExtraTop = 0;
     SkRegion region { SkIRect::MakeXYWH(m.fLeft, m.fTop, width, Int32(std::lround(m_metrics.height)) + m.fBottom) };
     setCustomInputRegion(&region);
 }
@@ -719,7 +712,7 @@ void Dock::setProgress(Float64 progress) noexcept
     if (auto *frame { static_cast<DockFrame*>(decorations()) })
         frame->setFrameOpacity(opacity);
 
-    if (m_progress < 0.999f && m_lensAmount > 0.f)
+    if (m_progress < 0.99f && (m_lensHover || m_lensAmount > 0.f))
     {
         m_lensHover = false;
         updateLensTarget();
@@ -736,14 +729,12 @@ bool Dock::eventFilter(const CZEvent &event, CZObject &target) noexcept
     case CZEvent::Type::TabletToolEnter:
         m_pointerInside = true;
 
-        if (m_progress >= 0.99)
-            m_lensLeaveTimer.start(DOCK_LENS_CHECK_MS);
-
         if (m_slide.isRunning() && m_to == 0.0)
             show(); // Re-entered while hiding: come back right away
         else if (m_progress < 1.0 && !m_slide.isRunning())
             m_showTimer.start(DOCK_SHOW_DELAY_MS);
 
+        trackLensPointer();
         updateLensTarget();
         break;
     case CZEvent::Type::PointerMove:
@@ -762,43 +753,22 @@ bool Dock::eventFilter(const CZEvent &event, CZObject &target) noexcept
                 m_showTimer.start(DOCK_SHOW_DELAY_MS);
         }
 
-        // Direct pointer tracking (penso/dock: no tracking spring, pointer position applied directly).
-        if (pointerInLensHotZone(pos) && m_progress >= 0.99)
-        {
-            m_lensHover = true;
-            m_lensLeaveTimer.start(DOCK_LENS_CHECK_MS);
-        }
-
+        // penso/dock HoverHandler: onPointChanged -> trackPointer() (direct pointer tracking, no spring).
+        trackLensPointer();
         updateLensTarget();
         break;
     }
     case CZEvent::Type::PointerLeave:
     case CZEvent::Type::TabletToolLeave:
     {
-        // Magnified icons grow upwards over the glass bar's top edge (outside the input region).
-        // Leaving into that headroom must not hide or collapse the wave (penso/dock hover envelope).
-        const SkPoint pos { AKApp::Get()->pointer().pos() };
-
-        if ((m_lensHover || m_lensAmount > 0.f) && pointerInLensHotZone(pos) && !menuOpen() && !reordering())
-        {
-            m_pointerInside = true;
-            m_lensHover = true;
-            m_lensLeaveTimer.start(DOCK_LENS_CHECK_MS);
-            updateLensTarget();
-            break;
-        }
-
+        // penso/dock HoverHandler: onHoveredChanged -> else shelf.hoverActive = false.
         m_pointerInside = false;
         m_showTimer.stop();
-        m_labelSessionActive = false;
-        m_labelFirstTimer.stop();
         m_lensHover = false;
-        m_lensLeaveTimer.stop();
         hideLabels();
         updateLensTarget();
 
-        // Don't hide in the middle of a resize drag (see dividerDragEnded()), while a context
-        // menu is open (see menuClosed()) or while an app is being dragged (see endDrag()).
+        // Don't hide in the middle of a resize drag, while a context menu is open or while dragging.
         if (m_autoHide && !divider.dragging() && !menuOpen() && !reordering() && !m_fly)
             hide();
         break;
@@ -2432,88 +2402,163 @@ void Dock::collectLensItems(std::vector<DockItem*> &left, std::vector<DockItem*>
 
 bool Dock::pointerInLensHotZone(const SkPoint &pos) const noexcept
 {
-    const SkIRect r { worldRect() }; // The dock rect (glass bar) in screen coordinates
+    const SkIRect r { worldRect() };
 
     if (r.width() <= 0)
         return false;
 
-    const SkScalar extraUp { m_metrics.tile * (LENS_PEAK_MAGNIFICATION - 1.f) + 12.f };
-    const auto *frame { static_cast<DockFrame*>(decorations()) };
-    const Int32 bottomPad { frame ? frame->margins().fBottom : DockFrame::BaseMargins().fBottom };
+    const SkScalar unit { m_metrics.tile / 40.f };
+    const SkScalar edgeGap { 8.f };
+    const SkScalar axis { pos.x() - SkScalar(r.x()) };
+    const SkScalar distance { SkScalar(r.bottom()) - pos.y() };
+    const SkScalar visible { m_lensVisibleLength > 0.f ? m_lensVisibleLength : SkScalar(r.width()) };
+    const SkScalar reach { m_lensHover
+        ? std::max(64.f * unit, 16.f * unit + m_metrics.tile * LENS_PEAK_MAGNIFICATION + 6.f * unit)
+        : 64.f * unit };
 
-    if (pos.x() < SkScalar(r.x()) || pos.x() > SkScalar(r.right()))
-        return false;
-
-    if (pos.y() < SkScalar(r.y()) - extraUp || pos.y() > SkScalar(r.bottom() + bottomPad))
-        return false;
-
-    return true;
+    return axis >= 0.f && axis <= visible && distance >= -edgeGap && distance <= reach;
 }
 
+// penso/dock DockShelf.qml function trackPointer() (1:1 translation, bottom edge horizontal).
+void Dock::trackLensPointer() noexcept
+{
+    // 原版: if (host.contextMenuOpen) return
+    if (menuOpen())
+        return;
+
+    const SkPoint pos { AKApp::Get()->pointer().pos() };
+    const SkIRect r { worldRect() };
+
+    if (r.width() <= 0)
+        return;
+
+    const SkScalar iconSize { m_metrics.tile };
+    const SkScalar unit { iconSize / 40.f };
+    const SkScalar edgeGap { 8.f };
+
+    const SkScalar axis { pos.x() - SkScalar(r.x()) };
+    const SkScalar distance { SkScalar(r.bottom()) - pos.y() };
+
+    // 原版: Enter on the glass, retain the wave over enlarged icons.
+    const SkScalar reach { m_lensHover
+        ? std::max(64.f * unit, 16.f * unit + iconSize * LENS_PEAK_MAGNIFICATION + 6.f * unit)
+        : 64.f * unit };
+    const SkScalar visibleLength { m_lensVisibleLength > 0.f ? m_lensVisibleLength : SkScalar(r.width()) };
+
+    // 原版: hoverActive = axis >= 0 && axis <= visibleLength && distance >= -edgeGap && distance <= reach
+    m_lensHover = (axis >= 0.f && axis <= visibleLength && distance >= -edgeGap && distance <= reach);
+
+    // 原版: if (!hoverActive) return —— Retain the last pointer position on exit.
+    if (!m_lensHover)
+        return;
+
+    // 原版: pointer = axis + axisOffset + (baseLength - visibleLength) / 2
+    m_lensPointerPos = axis + m_lensAxisOffset + (m_lensBaseLength - visibleLength) * 0.5f;
+}
+
+// penso/dock DockShelf.qml magnify / onMagnifyChanged + binding refresh.
 void Dock::updateLensTarget() noexcept
 {
-    const SkPoint pos { AKApp::Get()->pointer().pos() };
-    std::vector<DockItem*> left, right;
-    collectLensItems(left, right);
+    // 原版 readonly property bool magnify:
+    // (host.contextMenuOpen || (shelfHover.hovered && hoverActive)) && !dragging && !resizing && host.expanded
+    const bool magnify { (menuOpen() || m_lensHover) &&
+                         !reordering() && !m_dndInside && !m_dnd && !divider.dragging() &&
+                         m_progress >= 0.99f };
 
-    bool itemsStable { !left.empty() || !right.empty() };
-
-    for (const DockItem *it : left)
-        if (std::fabs(it->itemScale() - 1.f) > 0.001f) { itemsStable = false; break; }
-
-    if (itemsStable)
-        for (const DockItem *it : right)
-            if (std::fabs(it->itemScale() - 1.f) > 0.001f) { itemsStable = false; break; }
-
-    // penso/dock magnify condition: hover inside hot zone, expanded, not dragging/resizing/menu.
-    const bool want { pointerInLensHotZone(pos) &&
-                      m_progress >= 0.99f &&
-                      itemsStable &&
-                      !reordering() && !m_dndInside && !m_dnd && !m_fly &&
-                      !divider.dragging() && !menuOpen() &&
-                      m_bounces.empty() };
-
-    if (want != m_lensHover)
+    // 原版 onMagnifyChanged：只在 magnify 翻转时触发一次。
+    if (magnify != m_lensMagnify)
     {
-        m_lensHover = want;
+        m_lensMagnify = magnify;
+        m_lensFrom = m_lensAmount;
+        m_lensTo = magnify ? 1.f : 0.f;
+        m_lensElapsedMs = 0.f;
 
-        if (want)
+        const SkScalar cell { 52.f * (m_metrics.tile / 40.f) };
+        m_lensDurMs = SkScalar(fishDurationMs(cell * (LENS_PEAK_MAGNIFICATION - 1.f) * (m_lensTo - m_lensFrom)));
+
+        if (magnify)
         {
-            // penso: onMagnifyChanged -> labelDelay.restart() (180 ms)
             if (!m_labelSessionActive)
                 m_labelFirstTimer.start(DOCK_LABEL_FIRST_SHOW_MS);
-
-            m_lensLeaveTimer.start(DOCK_LENS_CHECK_MS);
         }
         else
         {
-            m_labelSessionActive = false;
             m_labelFirstTimer.stop();
+            m_labelSessionActive = false;
             hideLabels();
         }
+
+        m_lensLastFrame = std::chrono::steady_clock::now();
+        if (!m_lensFrameTimer.running())
+            m_lensFrameTimer.start(8);
+        if (!m_lensLeaveTimer.running())
+            m_lensLeaveTimer.start(DOCK_LENS_CHECK_MS);
     }
 
-    if (m_lensTo != (m_lensHover ? 1.f : 0.f))
-    {
-        m_lensFrom = m_lensAmount;
-        m_lensTo = m_lensHover ? 1.f : 0.f;
-
-        // penso: rampDuration = fishDuration(cell * (maximumMagnification - 1) * (rampTarget - rampFrom))
-        const SkScalar cell { 52.f * (m_metrics.tile / 40.f) };
-        const SkScalar sizeDelta { cell * (LENS_PEAK_MAGNIFICATION - 1.f) * (m_lensTo - m_lensFrom) };
-        m_lensDurMs = SkScalar(std::max<UInt32>(1, fishDurationMs(sizeDelta)));
-        m_lensAnim.setDuration(static_cast<UInt32>(std::lround(m_lensDurMs)));
-        m_lensAnim.reset();
-    }
-
-    if (m_lensAmount > 0.f && !m_lensAnim.isRunning())
+    if (m_lensAmount > 0.f && !m_lensFrameTimer.running())
         applyLensLayout();
+}
+
+// 原版 FrameAnimation.onTriggered（按真实流逝时间 frameTime 累加 rampElapsed）。
+void Dock::onLensFrame() noexcept
+{
+    if (m_lensElapsedMs >= m_lensDurMs)
+    {
+        m_lensFrameTimer.stop();
+        setLensAmount(m_lensTo);
+        if (m_lensTo <= 0.f)
+            resetLensLayout();
+        return;
+    }
+
+    const auto now { std::chrono::steady_clock::now() };
+    SkScalar frameMs { std::chrono::duration<float, std::milli>(now - m_lensLastFrame).count() };
+    m_lensLastFrame = now;
+
+    if (!(frameMs > 0.f))
+        frameMs = 1.f;
+    if (frameMs > 50.f)
+        frameMs = 50.f;
+
+    m_lensElapsedMs = std::min(m_lensDurMs, m_lensElapsedMs + frameMs);
+    setLensAmount(fishTransition(m_lensFrom, m_lensTo, m_lensElapsedMs, m_lensDurMs));
+
+    if (m_lensElapsedMs >= m_lensDurMs)
+    {
+        m_lensFrameTimer.stop();
+        setLensAmount(m_lensTo);
+        if (m_lensTo <= 0.f)
+            resetLensLayout();
+    }
+}
+
+void Dock::syncLensInputRegion() noexcept
+{
+    auto *frame { static_cast<DockFrame*>(decorations()) };
+    const SkIRect m { frame ? frame->margins() : DockFrame::BaseMargins() };
+    const Int32 width { std::max(1, Int32(layout().calculatedWidth())) };
+    const Int32 glassH { Int32(std::lround(m_metrics.height)) };
+    Int32 extraTop { 0 };
+
+    if (m_lensAmount > 0.001f)
+    {
+        const SkScalar maxGrow { m_metrics.tile * (LENS_PEAK_MAGNIFICATION - 1.f) + 16.f };
+        extraTop = int(std::lround(maxGrow * m_lensAmount));
+    }
+
+    if (extraTop != m_lensInputExtraTop)
+    {
+        m_lensInputExtraTop = extraTop;
+        SkRegion region { SkIRect::MakeXYWH(m.fLeft, m.fTop - extraTop, width, glassH + extraTop + m.fBottom) };
+        setCustomInputRegion(&region);
+    }
 }
 
 void Dock::setLensAmount(SkScalar amount) noexcept
 {
     m_lensAmount = std::clamp(amount, 0.f, 1.f);
     applyLensLayout();
+    syncLensInputRegion();
 }
 
 void Dock::resetLensItemLayout(DockItem &item) noexcept
@@ -2526,17 +2571,23 @@ void Dock::resetLensItemLayout(DockItem &item) noexcept
     item.icon.layout().setPosition(YGEdgeBottom, nan);
     item.icon.layout().setWidthPercent(100.f);
     item.icon.layout().setHeightPercent(100.f);
+
+    item.setMetrics(m_metrics);
 }
 
 void Dock::resetLensLayout() noexcept
 {
-    m_lensAnim.pause();
+    m_lensFrameTimer.stop();
     m_lensLeaveTimer.stop();
     m_lensApplied = false;
     m_lensAmount = 0.f;
+    m_lensElapsedMs = 0.f;
     m_lensHover = false;
+    m_lensMagnify = false;
     m_lensFrom = 0.f;
     m_lensTo = 0.f;
+    m_lensPointerPos = 0.f;
+    m_lensInputExtraTop = 0;
 
     std::vector<DockItem*> left, right;
     collectLensItems(left, right);
@@ -2552,7 +2603,7 @@ void Dock::resetLensLayout() noexcept
 
     items.layout().setWidthAuto();
     divider.layout().setPositionType(YGPositionTypeRelative);
-    applyMetrics(); // Restores paddings, gaps, item metrics, divider metrics, input region, hit areas
+    applyMetrics();
     layout().calculate();
     reportThumbnailRects();
 }
@@ -2630,8 +2681,9 @@ void Dock::applyLensLayout() noexcept
         // Keep DockIcon's native shadowed-image pipeline consistent with the size we ask of it:
         // fullSize == icon size (never hits the tiny-growing-icon branch) and shadow margin scales
         // with iconW. All integers so frame insets land on exact pixel boundaries (solid, opaque icon).
-        item->icon.setFullSize(iconWf);
-        item->icon.setShadowMargin(DockIcon::MarginFor(iconWf));
+        // Same contract as DockItem::applySize(): fullSize and shadowMargin stay tied to the base tile size.
+        item->icon.setFullSize(iconSize);
+        item->icon.setShadowMargin(DockIcon::MarginFor(iconSize));
 
         item->icon.layout().setPositionType(YGPositionTypeAbsolute);
         item->icon.layout().setWidth(iconWf);
@@ -2658,6 +2710,10 @@ void Dock::applyLensLayout() noexcept
     items.layout().setPadding(YGEdgeLeft, leftPad);
     items.layout().setPadding(YGEdgeRight, rightPad);
     items.layout().setWidthAuto();
+
+    m_lensVisibleLength = lens.visibleLength;
+    m_lensBaseLength = lens.baseLength;
+    m_lensAxisOffset = lens.offset;
 
     layout().calculate();
 }
